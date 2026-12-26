@@ -15,8 +15,6 @@ local CreateScrollSlider = require("../ui/ScrollSlider").New
 local Window, WindUI, UIScale
 
 local TabModule = {
-    --Window = nil,
-    --WindUI = nil,
     Tabs = {}, 
     Containers = {},
     SelectedTab = nil,
@@ -75,7 +73,7 @@ function TabModule.New(Config, UIScale)
             ThemeTag = {
                 ImageColor3 = "Text",
             },
-            ImageTransparency = 1, -- .85  
+            ImageTransparency = 1,
             Name = "Outline"
         }, {
             New("UIGradient", {
@@ -98,7 +96,7 @@ function TabModule.New(Config, UIScale)
             ThemeTag = {
                 ImageColor3 = "Text",
             },
-            ImageTransparency = 1, -- .95
+            ImageTransparency = 1,
             Name = "Frame",
         }, {
             New("UIListLayout", {
@@ -169,9 +167,6 @@ function TabModule.New(Config, UIScale)
         Icon2.ImageLabel.ImageTransparency = not Tab.Locked and 0 or .7
         TextOffset = -30
         
-        --Icon2.Parent = Tab.UIElements.Main.Frame
-        --Tab.UIElements.Main.Frame.TextLabel.Size = UDim2.new(1,-30,0,0)
-        --Tab.UIElements.Icon = Icon
 	end
 	
 	Tab.UIElements.ContainerFrame = New("ScrollingFrame", {
@@ -183,7 +178,6 @@ function TabModule.New(Config, UIScale)
         AnchorPoint = Vector2.new(0,1),
         Position = UDim2.new(0,0,1,0),
         AutomaticCanvasSize = "Y",
-        --Visible = false,
         ScrollingDirection = "Y",
     }, {
         New("UIPadding", {
@@ -199,10 +193,6 @@ function TabModule.New(Config, UIScale)
         })
     })
 
-    -- Tab.UIElements.ContainerFrame.UIListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-    --     Tab.UIElements.ContainerFrame.CanvasSize = UDim2.new(0,0,0,Tab.UIElements.ContainerFrame.UIListLayout.AbsoluteContentSize.Y+Window.UIPadding*2)
-    -- end)
-    
     Tab.UIElements.ContainerFrameCanvas = New("Frame", {
         Size = UDim2.new(1,0,1,0),
         BackgroundTransparency = 1,
@@ -278,7 +268,6 @@ function TabModule.New(Config, UIScale)
     local IsHovering = false
     
         
-	-- ToolTip
     if Tab.Desc then
         
         
@@ -338,11 +327,11 @@ function TabModule.New(Config, UIScale)
         Tween(Tab.UIElements.ContainerFrame, .45, 
             { 
                 CanvasPosition = Vector2.new(
-                    0, -- X
+                    0,
                     
                     Tab.Elements[elemindex].ElementFrame.AbsolutePosition.Y 
                     - Tab.UIElements.ContainerFrame.AbsolutePosition.Y  
-                    - Tab.UIElements.ContainerFrame.UIPadding.PaddingTop.Offset -- Y
+                    - Tab.UIElements.ContainerFrame.UIPadding.PaddingTop.Offset
                 ) 
             }, 
             Enum.EasingStyle.Quint, Enum.EasingDirection.Out
@@ -362,8 +351,6 @@ function TabModule.New(Config, UIScale)
 	
     
     
-	-- yo
-	
     local ElementsModule = require("../../elements/Init")
     
     ElementsModule.Load(Tab, Tab.UIElements.ContainerFrame, ElementsModule.Elements, Window, WindUI, nil, ElementsModule, UIScale)
@@ -371,7 +358,6 @@ function TabModule.New(Config, UIScale)
     
     
     function Tab:LockAll()
-        --print("LockAll called, number of elements: " .. #self.Elements)
         for _, element in next, Window.AllElements do
             if element.Tab and element.Tab.Index and element.Tab.Index == Tab.Index and element.Lock then 
                 element:Lock()
@@ -449,16 +435,130 @@ function TabModule.New(Config, UIScale)
             })
         })
         
-        -- Empty.TextLabel:GetPropertyChangedSignal("TextBounds"):Connect(function()
-        --     Empty.TextLabel.Size = UDim2.new(0,Empty.TextLabel.TextBounds.X,0,Empty.TextLabel.TextBounds.Y)
-        -- end)
-        
         local CreationConn
         CreationConn = Creator.AddSignal(Tab.UIElements.ContainerFrame.ChildAdded, function()
             Empty.Visible = false
             CreationConn:Disconnect()
         end)
 	end)
+
+    function Tab:Destroy()
+        if self.Destroyed then
+            return self
+        end
+
+        self.Destroyed = true
+
+        local selectedTab = TabModule.SelectedTab and TabModule.Tabs[TabModule.SelectedTab] or nil
+        local wasSelected = selectedTab == self
+        local fallback
+
+        if wasSelected then
+            for index = self.Index + 1, #TabModule.Tabs do
+                local candidate = TabModule.Tabs[index]
+                if candidate
+                    and candidate ~= self
+                    and not candidate.Destroyed
+                    and not candidate.Locked
+                then
+                    fallback = candidate
+                    break
+                end
+            end
+
+            if not fallback then
+                for index = math.min(self.Index - 1, #TabModule.Tabs), 1, -1 do
+                    local candidate = TabModule.Tabs[index]
+                    if candidate
+                        and candidate ~= self
+                        and not candidate.Destroyed
+                        and not candidate.Locked
+                    then
+                        fallback = candidate
+                        break
+                    end
+                end
+            end
+
+            if fallback then
+                fallback:Select()
+            else
+                for _, container in pairs(TabModule.Containers) do
+                    if container then
+                        container.Visible = false
+                    end
+                end
+                TabModule.SelectedTab = nil
+            end
+        end
+
+        IsHovering = false
+
+        if hoverTimer then
+            pcall(task.cancel, hoverTimer)
+            hoverTimer = nil
+        end
+
+        if MouseConn then
+            pcall(function()
+                MouseConn:Disconnect()
+            end)
+            MouseConn = nil
+        end
+
+        if ToolTip then
+            pcall(function()
+                ToolTip:Close()
+            end)
+            ToolTip = nil
+        end
+
+        for index = #Window.AllElements, 1, -1 do
+            local element = Window.AllElements[index]
+            if element and element.Tab == self then
+                table.remove(Window.AllElements, index)
+            end
+        end
+
+        self.Elements = {}
+
+        if self.UIElements.Main then
+            self.UIElements.Main:Destroy()
+        end
+
+        if self.UIElements.ContainerFrameCanvas then
+            self.UIElements.ContainerFrameCanvas:Destroy()
+        end
+
+        for index = #TabModule.Tabs, 1, -1 do
+            if TabModule.Tabs[index] == self then
+                table.remove(TabModule.Tabs, index)
+                break
+            end
+        end
+
+        for index = #TabModule.Containers, 1, -1 do
+            if TabModule.Containers[index] == self.UIElements.ContainerFrameCanvas then
+                table.remove(TabModule.Containers, index)
+                break
+            end
+        end
+
+        TabModule.TabCount = #TabModule.Tabs
+
+        for index, tab in ipairs(TabModule.Tabs) do
+            tab.Index = index
+            TabModule.Containers[index] = tab.UIElements.ContainerFrameCanvas
+        end
+
+        if wasSelected then
+            TabModule.SelectedTab = fallback and fallback.Index or nil
+        elseif selectedTab and not selectedTab.Destroyed then
+            TabModule.SelectedTab = selectedTab.Index
+        end
+
+        return self
+    end
 	
 	return Tab
 end
