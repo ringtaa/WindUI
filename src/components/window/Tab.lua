@@ -47,11 +47,50 @@ function TabModule.New(Config, UIScale)
         Parent = Config.Parent,
         UIElements = {},
         Elements = {},
+        _Connections = {},
         ContainerFrame = nil,
         UICorner = Window.UICorner-(Window.UIPadding/2),
         
         Gap = Window.NewElements and 1 or 6,
     }
+
+    function Tab:AddSignal(signal, callback)
+        local connection = Creator.AddSignal(signal, callback)
+        if connection then
+            if self.Destroyed then
+                self:DisconnectSignal(connection)
+            else
+                table.insert(self._Connections, connection)
+            end
+        end
+        return connection
+    end
+
+    function Tab:DisconnectSignal(connection)
+        if not connection then
+            return
+        end
+
+        pcall(function()
+            connection:Disconnect()
+        end)
+
+        for index = #self._Connections, 1, -1 do
+            if self._Connections[index] == connection then
+                table.remove(self._Connections, index)
+                break
+            end
+        end
+
+        if type(Creator.Signals) == "table" then
+            for index = #Creator.Signals, 1, -1 do
+                if Creator.Signals[index] == connection then
+                    table.remove(Creator.Signals, index)
+                    break
+                end
+            end
+        end
+    end
     
     TabModule.TabCount = TabModule.TabCount + 1
     
@@ -252,14 +291,26 @@ function TabModule.New(Config, UIScale)
 	
 	Tab.ContainerFrame = ContainerFrameCanvas
 	
-	Creator.AddSignal(Tab.UIElements.Main.MouseButton1Click, function()
+	Tab:AddSignal(Tab.UIElements.Main.MouseButton1Click, function()
 	    if not Tab.Locked then
 	        TabModule:SelectTab(TabIndex)
 	    end
 	end)
 	
 	if Window.ScrollBarEnabled then
-        CreateScrollSlider(Tab.UIElements.ContainerFrame, Tab.UIElements.ContainerFrameCanvas, Window, 3)
+        local signalCount = type(Creator.Signals) == "table" and #Creator.Signals or 0
+        Tab.UIElements.ScrollSlider = CreateScrollSlider(
+            Tab.UIElements.ContainerFrame,
+            Tab.UIElements.ContainerFrameCanvas,
+            Window,
+            3
+        )
+
+        if type(Creator.Signals) == "table" then
+            for index = signalCount + 1, #Creator.Signals do
+                table.insert(Tab._Connections, Creator.Signals[index])
+            end
+        end
 	end
 
 	local ToolTip
@@ -271,7 +322,7 @@ function TabModule.New(Config, UIScale)
     if Tab.Desc then
         
         
-        Creator.AddSignal(Tab.UIElements.Main.InputBegan, function()
+        Tab:AddSignal(Tab.UIElements.Main.InputBegan, function()
             IsHovering = true
             hoverTimer = task.spawn(function()
                 task.wait(0.35)
@@ -285,7 +336,7 @@ function TabModule.New(Config, UIScale)
                     end
         
                     updatePosition()
-                    MouseConn = Mouse.Move:Connect(updatePosition)
+                    MouseConn = Tab:AddSignal(Mouse.Move, updatePosition)
                     ToolTip:Open()
                 end
             end)
@@ -293,12 +344,12 @@ function TabModule.New(Config, UIScale)
         
     end
     
-    Creator.AddSignal(Tab.UIElements.Main.MouseEnter, function()
+    Tab:AddSignal(Tab.UIElements.Main.MouseEnter, function()
         if not Tab.Locked then
             Tween(Tab.UIElements.Main.Frame, 0.08, {ImageTransparency = .97}):Play()
         end
     end)
-    Creator.AddSignal(Tab.UIElements.Main.InputEnded, function()
+    Tab:AddSignal(Tab.UIElements.Main.InputEnded, function()
         if Tab.Desc then
             IsHovering = false
             if hoverTimer then
@@ -306,7 +357,7 @@ function TabModule.New(Config, UIScale)
                 hoverTimer = nil
             end
             if MouseConn then
-                MouseConn:Disconnect()
+                Tab:DisconnectSignal(MouseConn)
                 MouseConn = nil
             end
             if ToolTip then
@@ -436,9 +487,9 @@ function TabModule.New(Config, UIScale)
         })
         
         local CreationConn
-        CreationConn = Creator.AddSignal(Tab.UIElements.ContainerFrame.ChildAdded, function()
+        CreationConn = Tab:AddSignal(Tab.UIElements.ContainerFrame.ChildAdded, function()
             Empty.Visible = false
-            CreationConn:Disconnect()
+            Tab:DisconnectSignal(CreationConn)
         end)
 	end)
 
@@ -500,9 +551,7 @@ function TabModule.New(Config, UIScale)
         end
 
         if MouseConn then
-            pcall(function()
-                MouseConn:Disconnect()
-            end)
+            self:DisconnectSignal(MouseConn)
             MouseConn = nil
         end
 
@@ -511,6 +560,10 @@ function TabModule.New(Config, UIScale)
                 ToolTip:Close()
             end)
             ToolTip = nil
+        end
+
+        for index = #self._Connections, 1, -1 do
+            self:DisconnectSignal(self._Connections[index])
         end
 
         for index = #Window.AllElements, 1, -1 do
